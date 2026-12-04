@@ -3,8 +3,8 @@ import { defineWorkerConfig } from "cf/config";
 export default defineWorkerConfig({
   name: "workpulse-hrms",
   entrypoint: "./cloudflare/worker.py",
-  compatibilityDate: "2026-12-05",
-  compatibilityFlags: ["python_workers"],
+  compatibilityDate: "2026-12-04",
+  compatibilityFlags: ["python_workers", "disable_python_external_sdk"],
   observability: {
     enabled: true,
     logs: {
@@ -14,6 +14,10 @@ export default defineWorkerConfig({
     traces: {
       enabled: true,
     },
+  },
+  assets: {
+    directory: "./cloudflare/public",
+    runWorkerFirst: ["/api/*", "/health", "/docs", "/openapi.json"],
   },
   d1Databases: [
     {

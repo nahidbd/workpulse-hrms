@@ -14,9 +14,9 @@ from datetime import date, datetime, time as dtime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, urlparse
 
+from js import Object, TextEncoder, Uint8Array, crypto as web_crypto
+from pyodide.ffi import jsnull, to_js
 from workers import Response, WorkerEntrypoint
-
-import ui_assets
 
 APP_NAME = "WorkPulse HRMS"
 VERSION = "1.0.0"
@@ -70,15 +70,26 @@ def _text_resp(body: str, content_type: str, status: int = 200, extra_headers: O
 # ---------------------------------------------------------------------------
 # Password & JWT helpers (stdlib PBKDF2 + HS256)
 # ---------------------------------------------------------------------------
-def hash_password(password: str) -> str:
+async def _pbkdf2_hex(password: str, salt: str, iterations: int) -> str:
+    enc = TextEncoder.new()
+    key = await web_crypto.subtle.importKey(
+        "raw", enc.encode(password), "PBKDF2", False, to_js(["deriveBits"])
+    )
+    params = to_js(
+        {"name": "PBKDF2", "salt": enc.encode(salt), "iterations": iterations, "hash": "SHA-256"},
+        dict_converter=Object.fromEntries,
+    )
+    bits = await web_crypto.subtle.deriveBits(params, key, 256)
+    return bytes(Uint8Array.new(bits).to_py()).hex()
+
+
+async def hash_password(password: str) -> str:
     salt = secrets.token_hex(16)
-    digest = hashlib.pbkdf2_hmac(
-        "sha256", password.encode("utf-8"), salt.encode("utf-8"), PBKDF2_ITERATIONS
-    ).hex()
+    digest = await _pbkdf2_hex(password, salt, PBKDF2_ITERATIONS)
     return f"pbkdf2_sha256${PBKDF2_ITERATIONS}${salt}${digest}"
 
 
-def verify_password(password: str, stored_hash: str) -> bool:
+async def verify_password(password: str, stored_hash: str) -> bool:
     try:
         scheme, iters_str, salt, expected = stored_hash.split("$")
         if scheme != "pbkdf2_sha256":
@@ -86,9 +97,7 @@ def verify_password(password: str, stored_hash: str) -> bool:
         iters = int(iters_str)
     except ValueError:
         return False
-    computed = hashlib.pbkdf2_hmac(
-        "sha256", password.encode("utf-8"), salt.encode("utf-8"), iters
-    ).hex()
+    computed = await _pbkdf2_hex(password, salt, iters)
     return hmac.compare_digest(computed, expected)
 
 
@@ -199,7 +208,7 @@ class D1Client:
     def _stmt(self, sql: str, params: Tuple[Any, ...] = ()):
         stmt = self.db.prepare(sql)
         if params:
-            stmt = stmt.bind(*params)
+            stmt = stmt.bind(*(jsnull if p is None else p for p in params))
         return stmt
 
     async def all(self, sql: str, params: Tuple[Any, ...] = ()) -> List[Dict[str, Any]]:
@@ -396,7 +405,7 @@ class Default(WorkerEntrypoint):
                     base_salary, housing_allowance, transport_allowance, medical_allowance,
                     tax_rate, pf_rate, standard_daily_hours, bank_account)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'full_time', 'active', ?, ?, ?, ?, ?, ?, ?, ?, 8.0, ?)""",
-                (code, first, last, email, phone, hash_password(pwd), role, title, hire_str, dept_ids[dcode], base, house, trans, med, tax, pf, bank),
+                (code, first, last, email, phone, await hash_password(pwd), role, title, hire_str, dept_ids[dcode], base, house, trans, med, tax, pf, bank),
             )
             row = await db.first("SELECT id FROM employees WHERE employee_code = ?", (code,))
             emp_ids[code] = int(row["id"])
@@ -647,13 +656,7 @@ class Default(WorkerEntrypoint):
             return _json_resp({}, status=204)
 
         try:
-            # Static UI & docs
-            if method == "GET" and path == "/":
-                return _text_resp(ui_assets.INDEX_HTML, "text/html; charset=utf-8")
-            if method == "GET" and path == "/static/styles.css":
-                return _text_resp(ui_assets.STYLES_CSS, "text/css; charset=utf-8")
-            if method == "GET" and path == "/static/app.js":
-                return _text_resp(ui_assets.APP_JS, "application/javascript; charset=utf-8")
+            # Docs & OpenAPI (Static UI assets are served by Cloudflare Workers Static Assets)
             if method == "GET" and path == "/docs":
                 return _text_resp(SWAGGER_HTML, "text/html; charset=utf-8")
             if method == "GET" and path == "/openapi.json":
@@ -687,7 +690,7 @@ class Default(WorkerEntrypoint):
                    WHERE e.email = ?""",
                 (email,),
             )
-            if not emp or not verify_password(password, emp["password_hash"]):
+            if not emp or not await verify_password(password, emp["password_hash"]):
                 raise ApiError(401, "Invalid email or password")
             if emp["status"] == "terminated":
                 raise ApiError(403, "This account has been deactivated")
@@ -722,12 +725,12 @@ class Default(WorkerEntrypoint):
 
         if path == "/api/v1/auth/change-password" and method == "POST":
             body = await self._body(request)
-            if not verify_password(str(body.get("current_password", "")), user["password_hash"]):
+            if not await verify_password(str(body.get("current_password", "")), user["password_hash"]):
                 raise ApiError(400, "Current password is incorrect")
             new_pwd = str(body.get("new_password", ""))
             if len(new_pwd) < 6:
                 raise ApiError(400, "New password must be at least 6 characters")
-            await db.run("UPDATE employees SET password_hash = ? WHERE id = ?", (hash_password(new_pwd), user["id"]))
+            await db.run("UPDATE employees SET password_hash = ? WHERE id = ?", (await hash_password(new_pwd), user["id"]))
             return _json_resp({"message": "Password updated successfully"})
 
         # ---- DASHBOARD ----
@@ -886,6 +889,7 @@ class Default(WorkerEntrypoint):
                 mx = await db.first("SELECT COALESCE(MAX(id), 0) AS m FROM employees")
                 code = str(b.get("employee_code") or f"EMP-{int(mx['m']) + 1:04d}").strip().upper()
                 hire_date = str(b.get("hire_date") or date.today().isoformat())
+                pwd_hash = await hash_password(str(b.get("password", "Welcome@123")))
                 meta = await db.run(
                     """INSERT INTO employees
                        (employee_code, first_name, last_name, email, phone, password_hash, role,
@@ -895,7 +899,7 @@ class Default(WorkerEntrypoint):
                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     (
                         code, str(b.get("first_name", "")).strip(), str(b.get("last_name", "")).strip(),
-                        email, b.get("phone"), hash_password(str(b.get("password", "Welcome@123"))), role,
+                        email, b.get("phone"), pwd_hash, role,
                         str(b.get("job_title", "Staff")).strip(), str(b.get("employment_type", "full_time")),
                         hire_date, b.get("department_id"), b.get("manager_id"), base_salary,
                         float(b.get("housing_allowance", 0.0)), float(b.get("transport_allowance", 0.0)),

@@ -1,6 +1,13 @@
 # WorkPulse HRMS
 
-A modular, Python-based **Attendance, Leave Management, Payroll, Department, and Employee Management System** built with **FastAPI**, **SQLAlchemy 2.0**, **Pydantic v2**, and an interactive **Web Dashboard UI**.
+A modular, Python-based **Attendance, Leave Management, Payroll, Department, and Employee Management System** built with **FastAPI**, **SQLAlchemy 2.0**, **Pydantic v2**, and an interactive **Web Dashboard UI** — also published live on **Cloudflare Workers (Python + D1 + Workers Static Assets)**.
+
+## Live Deployment (Cloudflare)
+
+- **Web Dashboard**: https://workpulse-hrms.sabbir-nahid.workers.dev
+- **Interactive API Docs (Swagger)**: https://workpulse-hrms.sabbir-nahid.workers.dev/docs
+- **Health Check**: https://workpulse-hrms.sabbir-nahid.workers.dev/health
+- **Runtime**: Cloudflare Python Workers + Cloudflare D1 (`workpulse-hrms-db`) + Workers Static Assets + Workers Logs & Traces observability.
 
 ## Key Features
 
