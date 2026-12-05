@@ -1,44 +1,15 @@
-# Python
-__pycache__/
-*.py[cod]
-*$py.class
-*.so
-.Python
-build/
-develop-eggs/
-dist/
-downloads/
-eggs/
-.eggs/
-lib/
-lib64/
-parts/
-sdist/
-var/
-wheels/
-*.egg-info/
-.installed.cfg
-*.egg
+# Local runtime database & private storage
+data/*.db
+data/*.db-shm
+data/*.db-wal
+storage/
 
-# Virtual environments
-.venv/
-venv/
-ENV/
-env/
+# Dependencies & logs
+node_modules/
+npm-debug.log*
 
-# Environment & local DB
+# OS, secrets & editor files
+.DS_Store
 .env
-*.db
-*.sqlite3
-*.sqlite3-journal
-
-# Testing & coverage
-.pytest_cache/
-.coverage
-htmlcov/
-
-# Editors & OS
 .vscode/
 .idea/
-.DS_Store
-Thumbs.db

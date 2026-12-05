@@ -2,9 +2,8 @@ import { defineWorkerConfig } from "cf/config";
 
 export default defineWorkerConfig({
   name: "workpulse-hrms",
-  entrypoint: "./cloudflare/worker.py",
-  compatibilityDate: "2026-12-04",
-  compatibilityFlags: ["python_workers", "disable_python_external_sdk"],
+  entrypoint: "./worker/index.js",
+  compatibilityDate: "2026-12-05",
   observability: {
     enabled: true,
     logs: {
@@ -16,8 +15,10 @@ export default defineWorkerConfig({
     },
   },
   assets: {
-    directory: "./cloudflare/public",
-    runWorkerFirst: ["/api/*", "/health", "/docs", "/openapi.json"],
+    directory: "./public",
+    binding: "ASSETS",
+    notFoundHandling: "single-page-application",
+    runWorkerFirst: ["/api/*", "/iclock/*"],
   },
   d1Databases: [
     {
@@ -26,4 +27,9 @@ export default defineWorkerConfig({
       databaseId: "8a1cafb2-a4fb-4b56-8809-e2f787419572",
     },
   ],
+  vars: {
+    HR_DATA_FROM: "2026-11-01",
+    HR_HALF_DAY_AFTER: "13:00",
+    HR_FORCE_HTTPS: "true",
+  },
 });

@@ -1,106 +1,38 @@
-# WorkPulse HRMS
+# HR Portal (HRMS v2.0) — Consultants Limited
 
-A modular, Python-based **Attendance, Leave Management, Payroll, Department, and Employee Management System** built with **FastAPI**, **SQLAlchemy 2.0**, **Pydantic v2**, and an interactive **Web Dashboard UI** — also published live on **Cloudflare Workers (Python + D1 + Workers Static Assets)**.
+Web-based Human Resource Management System built per the **Software Requirements Specification — HR Portal (HRMS)** using **Node.js (v22.5+ / v24+)**, **SQLite (`node:sqlite`)**, and a zero-dependency responsive SPA frontend.
 
-## Live Deployment (Cloudflare)
+> **Note on Runtime:** Implemented on Node.js + SQLite (zero external dependencies) with full functional fidelity to all 15 SRS modules, 16 Business Rules (`BR-01`–`BR-16`), ZKTeco `/iclock` ADMS protocol, 8-role RBAC matrix (Appendix B), Appendix A Reports, and Appendix C Day Status Codes.
 
-- **Web Dashboard**: https://workpulse-hrms.sabbir-nahid.workers.dev
-- **Interactive API Docs (Swagger)**: https://workpulse-hrms.sabbir-nahid.workers.dev/docs
-- **Health Check**: https://workpulse-hrms.sabbir-nahid.workers.dev/health
-- **Runtime**: Cloudflare Python Workers + Cloudflare D1 (`workpulse-hrms-db`) + Workers Static Assets + Workers Logs & Traces observability.
+## Implemented SRS Modules (15 / 15)
 
-## Key Features
+1. **Authentication & Access (`AUTH-01`–`AUTH-06`)**: Scrypt password hashing, TOTP 2FA (`RFC 6238`), rate limiting (10/min per email+IP, 120/min per IP), HTTP-only cookies, CSRF protection with form-preserving 419 handling, 8 roles with org/team RBAC, instant deactivation lockout.
+2. **Employee Management (`EMP-01`–`EMP-05`)**: Multi-organisation (`Consultants Limited` & `IPAG Advisory`), `5075134xx` IDs, blood group badges, cross-organisation supervisors preserved on transfer, leavers automatically excluded after leaving date, live search + Search button, Employee Profile drawer.
+3. **Attendance & Biometric Devices (`ATT-01`–`ATT-10`)**: ZKTeco Cloud Server Push (`/iclock/cdata`, `/iclock/getrequest`, `/iclock/devicecmd`, `/iclock/querydata`, 1,200 req/min limit), UDP pull, ZKTeco `.dat` & CSV import, deduplication via reference key, `HR_DATA_FROM` (`2026-11-01`) cutoff, unknown terminal tracking, unmatched punches linker, immutable raw punches, Live Attendance Board.
+4. **Attendance Corrections (`COR-01`–`COR-05`)**: `Official Duty Late` & `Wrong / Missing Punch`, direct Super Admin approval, pending wrong-punch restores automatic half-day until reviewed, recent correctable days list.
+5. **Leave Management (`LV-01`–`LV-08`)**: Casual (`CL`), Sick (`SL`), Replacement (`RL`), LWP & custom types; weekends (`Fri, Sat`) & holidays excluded; 2-tier flow (Supervisor recommends → Super Admin final approval inside SQLite transaction); immediate past-day recalculation; overlap prevention; bell + email alerts.
+6. **Half-Day Leave (`HD-01`–`HD-07`)**: Automatic `0.5d CL` (`HL`) when first punch > `1:00 PM`; Manual First/Second Half (`HL1`/`HL2`) following shift midpoint (including Ramadan schedule) with optional PDF/JPG/PNG document upload (≤ 5 MB, private storage); no double deduction (`BR-07`); dedicated Half-Day Approval view with punches, CL balance & auto-deduction status.
+7. **Late Attendance Policy (`LATE-01`–`LATE-03`)**: Monthly late day counter & automatic deduction calculation updated on every recalculation/approval.
+8. **Holiday Work & Replacement Leave (`RL-01`–`RL-04`)**: Weekend/holiday punches mark `HW` and auto-grant expiring Replacement Leave credits usable for `RL` applications.
+9. **Station Leave / Official Duty (`STL-01`)**: Official work away from office (`StL` / `NL` night stay) — counts as work, never deducts leave.
+10. **Holidays & Special Schedules (`HOL-01`–`HOL-03`)**: Pre-loaded **2027 Bangladesh Ministry of Public Administration Holiday Calendar** + **Ramadan 2027 Office Hours** override schedule.
+11. **Notices & Notifications (`NOT-01`–`NOT-03`)**: Dashboard Notice Board, Notification Bell with unread badge, and Outgoing Email Log.
+12. **HR Reports Catalogue (`Appendix A`, `REP-01`–`REP-03`)**: 11 reports with auto-applying filters exported to **CSV**, **Excel (`.xls`)**, and **Classic HRIS Print/PDF**.
+13. **Administration (`ADM-01`–`ADM-03`)**: Role-hierarchy user management, organisation/department/shift/policy management, immutable Audit Log.
+14. **Encrypted Backups (`BAK-01`–`BAK-03`)**: AES-256-GCM encrypted SQLite backups (`HR_BACKUP_KEY` env var), SHA-256 checksums, Restore Verification Test, portal restore gated behind `HR_ALLOW_PORTAL_RESTORE=true`.
+15. **Annual Leave Reset (`ANN-01`)**: Preview and execute year-end carry-forward & next-year entitlement opening.
 
-- **Department Management**: Organizational units with unique codes, annual budgets, department managers, live headcounts, and monthly payroll estimates.
-- **Employee Management**: Complete onboarding/lifecycle CRUD, auto-generated employee codes (`EMP-0001`), search & department filtering, compensation structures (base salary, allowances, tax %, provident fund %), and automatic annual leave balance provisioning.
-- **Attendance Management**: Daily clock-in/clock-out (Office, Remote, Field), automatic late arrival detection (configurable shift start & grace window), half-day detection, overtime calculation, HR manual attendance overrides, monthly summaries, and CSV exports.
-- **Leave Management**: Configurable paid/unpaid leave policies, annual balance ledgers (`allocated`, `used`, `pending`, `remaining`), weekday calculation, overlap detection, approval/rejection/cancellation workflows, and **automatic synchronization with Attendance records**.
-- **Payroll Engine**: Attendance-aware and leave-aware monthly payroll processing (single or bulk runs) calculating gross salary, allowances, overtime pay (`1.5x`), bonuses, unpaid leave/absence deductions, income tax, provident fund, and net salary — complete with `Draft -> Approved -> Paid` workflows, printable payslips, and CSV exports.
-- **Security & RBAC**: PBKDF2-HMAC-SHA256 password hashing, HS256 JWT bearer authentication, and role-based access control (`admin`, `hr`, `manager`, `employee`).
-- **Interactive Dashboard + OpenAPI Docs**: Ready-to-use dark-mode web dashboard at `/` and auto-generated Swagger UI at `/docs`.
-
-## Architecture
-
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the layered architecture diagram, Entity-Relationship Diagram (ERD), shift compliance rules, payroll calculation formulas, and RBAC matrix.
-
-```text
-workpulse-hrms/
-├── app/
-│   ├── main.py                  # FastAPI entrypoint, middleware & UI routes
-│   ├── config.py                # Environment-driven application settings
-│   ├── database.py              # SQLAlchemy engine & session lifecycle
-│   ├── models.py                # ORM models (7 normalized tables)
-│   ├── schemas.py               # Pydantic v2 validation & response DTOs
-│   ├── security.py              # PBKDF2 hashing, HS256 JWT & RBAC guards
-│   ├── seed.py                  # Idempotent demo data seeder
-│   ├── services/                # Pure business logic layer per domain
-│   ├── routers/                 # Versioned REST API endpoints (/api/v1/*)
-│   ├── templates/index.html     # Interactive Web Dashboard UI
-│   └── static/                  # Stylesheet and frontend API client
-├── docs/ARCHITECTURE.md         # System design & ERD documentation
-├── tests/                       # Pytest unit & integration test suite
-├── run.py                       # Local server launcher
-├── pyproject.toml
-└── requirements.txt
-```
-
-## Quick Start
-
-### 1. Clone & Set Up Environment
+## Running Locally
 
 ```bash
-git clone https://github.com/nahidbd/workpulse-hrms.git
-cd workpulse-hrms
-
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
+cd /Users/nahid/.gemini/antigravity/scratch/leave-management-system
+npm start
 ```
 
-### 2. Run the Application
+Open **http://127.0.0.1:3456**. Demo accounts for all 8 SRS roles are available right on the sign-in page (password: `Password@123`, Super Admin: `admin@egenconsultants.com`).
+
+## Automated Verification Tests
 
 ```bash
-python run.py
+npm test
 ```
-
-Open your browser:
-- **Web Dashboard**: http://localhost:8000
-- **Interactive API Docs (Swagger)**: http://localhost:8000/docs
-- **Health Check**: http://localhost:8000/health
-
-### 3. Demo Accounts (Seeded Automatically)
-
-| Role | Email | Password |
-| :--- | :--- | :--- |
-| **Admin** | `admin@workpulse.io` | `Admin@123` |
-| **HR Manager** | `hr@workpulse.io` | `Hr@12345` |
-| **Engineering Manager** | `manager@workpulse.io` | `Manager@123` |
-| **Employee** | `alice@workpulse.io` | `Employee@123` |
-
-*(Set `WORKPULSE_SEED_DEMO_DATA=false` in `.env` to start with a clean database.)*
-
-## API Overview
-
-| Module | Endpoints |
-| :--- | :--- |
-| **Auth** | `POST /api/v1/auth/login`, `GET /api/v1/auth/me`, `POST /api/v1/auth/change-password` |
-| **Dashboard** | `GET /api/v1/dashboard/summary` |
-| **Departments** | `GET/POST /api/v1/departments`, `GET/PUT/DELETE /api/v1/departments/{id}` |
-| **Employees** | `GET/POST /api/v1/employees`, `GET/PUT/DELETE /api/v1/employees/{id}` |
-| **Attendance** | `POST /api/v1/attendance/clock-in`, `POST /api/v1/attendance/clock-out`, `POST /api/v1/attendance/mark`, `GET /api/v1/attendance`, `GET /api/v1/attendance/summary`, `GET /api/v1/attendance/export` |
-| **Leaves** | `GET/POST /api/v1/leaves/types`, `GET /api/v1/leaves/balances`, `GET/POST /api/v1/leaves/requests`, `POST /api/v1/leaves/requests/{id}/review`, `POST /api/v1/leaves/requests/{id}/cancel` |
-| **Payroll** | `POST /api/v1/payroll/generate`, `POST /api/v1/payroll/bulk-generate`, `GET /api/v1/payroll`, `GET /api/v1/payroll/{id}`, `POST /api/v1/payroll/{id}/approve`, `POST /api/v1/payroll/{id}/mark-paid`, `GET /api/v1/payroll/summary`, `GET /api/v1/payroll/export` |
-
-## Running Tests
-
-```bash
-pytest -v
-```
-
-## Configuration
-
-Copy `.env.example` to `.env` to customize database connection (`WORKPULSE_DATABASE_URL`, supports SQLite or PostgreSQL), shift hours (`WORKPULSE_SHIFT_START`, `WORKPULSE_LATE_GRACE_MINUTES`), overtime multiplier (`WORKPULSE_OVERTIME_MULTIPLIER`), and JWT signing secret (`WORKPULSE_SECRET_KEY`).
-
-## License
-
-MIT — see [LICENSE](LICENSE).

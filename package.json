@@ -1,0 +1,14 @@
+{
+  "name": "hrms-portal",
+  "version": "2.0.0",
+  "description": "HR Portal (HRMS) — Biometric Attendance (ZKTeco ADMS), Leave & Half-Day Management, Late Policy, Replacement Credits, Station Leave, Reports, RBAC, 2FA, Encrypted Backups & Audit Log",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node --no-warnings server/index.js",
+    "dev": "node --no-warnings --watch server/index.js",
+    "test": "node --no-warnings tests/api.test.js"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  }
+}
